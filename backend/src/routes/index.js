@@ -1,0 +1,31 @@
+import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import { z } from 'zod';
+import { login, logout, me, register } from '../controllers/auth.controller.js';
+import { generate, getNotes, getOne, list, remove, saveNotes } from '../controllers/mystery.controller.js';
+import * as evidence from '../controllers/evidence.controller.js';
+import * as verdict from '../controllers/verdict.controller.js';
+import { requireAuth } from '../middleware/auth.middleware.js';
+import { loginSchema, mysteryInputSchema, noteSchema, registerSchema, verdictSchema } from '../validators/schemas.js';
+
+const router = Router();
+const validate = (schema) => (req, res, next) => { try { req.body = schema.parse(req.body); next(); } catch (error) { next(error); } };
+const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 25, standardHeaders: 'draft-7', legacyHeaders: false });
+const generationLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false, message: { success: false, message: 'Too many generation requests. Please try again later.', errorCode: 'RATE_LIMITED' } });
+
+router.post('/auth/register', authLimiter, validate(registerSchema), asyncRoute(register));
+router.post('/auth/login', authLimiter, validate(loginSchema), asyncRoute(login));
+router.get('/auth/me', requireAuth, asyncRoute(me));
+router.post('/auth/logout', requireAuth, asyncRoute(logout));
+router.post('/mysteries/generate', requireAuth, generationLimiter, validate(mysteryInputSchema), asyncRoute(generate));
+router.get('/mysteries', requireAuth, asyncRoute(list));
+router.get('/mysteries/:id', requireAuth, asyncRoute(getOne));
+router.delete('/mysteries/:id', requireAuth, asyncRoute(remove));
+router.get('/mysteries/:id/evidence', requireAuth, asyncRoute(evidence.list));
+router.get('/mysteries/:id/evidence/:evidenceId', requireAuth, asyncRoute(evidence.getOne));
+router.get('/mysteries/:id/notes', requireAuth, asyncRoute(getNotes));
+router.put('/mysteries/:id/notes', requireAuth, validate(noteSchema), asyncRoute(saveNotes));
+router.post('/mysteries/:id/verdict', requireAuth, validate(verdictSchema), asyncRoute(verdict.submit));
+router.get('/mysteries/:id/result', requireAuth, asyncRoute(verdict.getResult));
+export default router;
